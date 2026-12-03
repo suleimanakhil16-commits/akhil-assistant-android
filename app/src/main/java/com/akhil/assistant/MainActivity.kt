@@ -57,7 +57,7 @@ class MainActivity : Activity() {
         root.addView(header)
 
         val portrait = ImageView(this).apply {
-            setImageResource(R.drawable.akhil_female_avatar)
+            setImageResource(R.drawable.akhil_female_avatar_new)
             scaleType = ImageView.ScaleType.CENTER_CROP
             contentDescription = "AKHIL female assistant portrait"
             background = rounded(panel, 24, green)

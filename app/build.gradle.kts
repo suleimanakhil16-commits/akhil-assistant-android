@@ -8,11 +8,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.akhil.assistant.test29"
+        applicationId = "com.akhil.assistant.test30"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "1.0-test29"
+        versionCode = 30
+        versionName = "1.0-test30"
     }
 
     compileOptions {
