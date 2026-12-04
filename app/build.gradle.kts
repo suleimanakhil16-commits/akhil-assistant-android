@@ -11,8 +11,8 @@ android {
         applicationId = "com.akhil.assistant.test31"
         minSdk = 26
         targetSdk = 35
-        versionCode = 33
-        versionName = "1.0-test31-fix2"
+        versionCode = 34
+        versionName = "1.0-test31-fix3"
     }
 
     signingConfigs {
