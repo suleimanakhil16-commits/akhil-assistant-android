@@ -72,8 +72,8 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | grep "^package:"
           echo "$BADGING" | grep -F "name='com.akhil.assistant.test31'"
-          echo "$BADGING" | grep -F "versionCode='33'"
-          echo "$BADGING" | grep -F "versionName='1.0-test31-fix2'"
+          echo "$BADGING" | grep -F "versionCode='34'"
+          echo "$BADGING" | grep -F "versionName='1.0-test31-fix3'"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
