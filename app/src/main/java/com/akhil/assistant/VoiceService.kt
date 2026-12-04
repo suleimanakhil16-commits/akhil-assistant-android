@@ -5,6 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.net.Uri
+import android.provider.ContactsContract
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -272,6 +275,7 @@ class VoiceService : Service() {
             "phone", "dialer", "make a call" -> "phone"
             "settings", "setting" -> "settings"
             "what time is it", "tell me the time", "current time", "time" -> "time"
+            "call mama", "call my mama", "dial mama", "dial my mama", "phone mama" -> "call_mama"
             else -> null
         }
     }
@@ -300,6 +304,8 @@ class VoiceService : Service() {
                 "Settings"
             )
 
+            "call_mama" -> callMama()
+
             "time" -> {
                 val currentTime = java.text.SimpleDateFormat(
                     "h:mm a",
@@ -315,6 +321,61 @@ class VoiceService : Service() {
                 speak("Sorry, I did not understand that command")
                 restartListening()
             }
+        }
+    }
+
+
+    private fun callMama() {
+        if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            updateNotification("Contacts permission is needed to find Mama")
+            speak("Please allow contacts permission in AKHIL Assistant settings")
+            restartListening()
+            return
+        }
+
+        var phoneNumber: String? = null
+        val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER)
+        val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} = ?"
+        try {
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                selection,
+                arrayOf("Mama"),
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) phoneNumber = cursor.getString(0)
+            }
+        } catch (exception: SecurityException) {
+            updateNotification("Cannot access contacts")
+            speak("I cannot access your contacts")
+            restartListening()
+            return
+        }
+
+        if (phoneNumber.isNullOrBlank()) {
+            updateNotification("Mama was not found in contacts")
+            speak("I could not find Mama in your contacts")
+            restartListening()
+            return
+        }
+
+        val dialIntent = Intent(
+            Intent.ACTION_DIAL,
+            Uri.fromParts("tel", phoneNumber, null)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        try {
+            startActivity(dialIntent)
+            updateNotification("Opening dialer for Mama")
+            speak("Here is Mama's number. Review it and tap call.")
+            restartListening()
+        } catch (exception: Exception) {
+            updateNotification("Could not open the phone dialer")
+            speak("I could not open the phone dialer")
+            restartListening()
         }
     }
 
