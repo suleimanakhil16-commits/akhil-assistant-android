@@ -268,7 +268,7 @@ class VoiceService : Service() {
             "facebook", "face book" -> "facebook"
             "chrome", "google chrome" -> "chrome"
             "chatgpt", "chat gpt" -> "chatgpt"
-            "claude" -> "claude"
+            "claude", "claude ai", "claud", "cloud", "clawed" -> "claude"
             "phone", "dialer", "make a call" -> "phone"
             "settings", "setting" -> "settings"
             else -> null
