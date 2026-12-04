@@ -271,6 +271,7 @@ class VoiceService : Service() {
             "claude", "claude ai", "claud", "cloud", "clawed" -> "claude"
             "phone", "dialer", "make a call" -> "phone"
             "settings", "setting" -> "settings"
+            "what time is it", "tell me the time", "current time", "time" -> "time"
             else -> null
         }
     }
@@ -298,6 +299,16 @@ class VoiceService : Service() {
                 Intent(android.provider.Settings.ACTION_SETTINGS),
                 "Settings"
             )
+
+            "time" -> {
+                val currentTime = java.text.SimpleDateFormat(
+                    "h:mm a",
+                    Locale.getDefault()
+                ).format(java.util.Date())
+                updateNotification("The time is $currentTime")
+                speak("The time is $currentTime")
+                restartListening()
+            }
 
             else -> {
                 updateNotification("Command not recognized: $spokenText")
