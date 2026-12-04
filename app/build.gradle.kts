@@ -11,8 +11,23 @@ android {
         applicationId = "com.akhil.assistant.test31"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "1.0-test31"
+        versionCode = 32
+        versionName = "1.0-test31-fix1"
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
