@@ -248,8 +248,69 @@ class VoiceService : Service() {
     private fun normalizeCommand(text: String): String {
         return text.lowercase(Locale.ROOT)
             .trim()
-            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("[^\\p{L}\\p{N} ]"), " ")
             .replace(Regex("\\s+"), " ")
+    }
+
+    private fun editDistance(first: String, second: String): Int {
+        if (first == second) return 0
+        if (first.isEmpty()) return second.length
+        if (second.isEmpty()) return first.length
+
+        var previous = IntArray(second.length + 1) { it }
+        for (i in first.indices) {
+            val current = IntArray(second.length + 1)
+            current[0] = i + 1
+            for (j in second.indices) {
+                val cost = if (first[i] == second[j]) 0 else 1
+                current[j + 1] = minOf(
+                    current[j] + 1,
+                    previous[j + 1] + 1,
+                    previous[j] + cost
+                )
+            }
+            previous = current
+        }
+        return previous[second.length]
+    }
+
+    private fun fuzzyWordMatch(spoken: String, saved: String): Boolean {
+        if (spoken == saved) return true
+        if (spoken.length < 4 || saved.length < 4) return false
+        val allowedErrors = when {
+            minOf(spoken.length, saved.length) >= 8 -> 2
+            minOf(spoken.length, saved.length) >= 4 -> 1
+            else -> 0
+        }
+        return kotlin.math.abs(spoken.length - saved.length) <= allowedErrors &&
+            editDistance(spoken, saved) <= allowedErrors
+    }
+
+    private fun contactNameMatches(savedName: String, requestedName: String): Boolean {
+        val saved = normalizeCommand(savedName)
+        val requested = normalizeCommand(requestedName)
+        if (saved.isBlank() || requested.isBlank()) return false
+        if (saved == requested) return true
+        if (saved.contains(requested) || requested.contains(saved)) return requested.length >= 3
+
+        val savedWords = saved.split(" ").filter { it.isNotBlank() }
+        val requestedWords = requested.split(" ").filter { it.isNotBlank() }
+        if (requestedWords.size == 1) {
+            return savedWords.any { fuzzyWordMatch(requestedWords.first(), it) }
+        }
+
+        val unmatchedSavedWords = savedWords.toMutableList()
+        return requestedWords.all { requestedWord ->
+            val matchIndex = unmatchedSavedWords.indexOfFirst {
+                fuzzyWordMatch(requestedWord, it)
+            }
+            if (matchIndex >= 0) {
+                unmatchedSavedWords.removeAt(matchIndex)
+                true
+            } else {
+                false
+            }
+        }
     }
 
     private fun resolveCommand(spokenText: String): String? {
@@ -283,7 +344,6 @@ class VoiceService : Service() {
             "phone", "dialer", "make a call" -> "phone"
             "settings", "setting" -> "settings"
             "what time is it", "tell me the time", "current time", "time" -> "time"
-            "call mama", "call my mama", "dial mama", "dial my mama", "phone mama" -> "call_mama"
             else -> null
         }
     }
@@ -386,16 +446,20 @@ class VoiceService : Service() {
             return
         }
 
-        val exactMatches = contacts.filter {
+        // Collapse duplicate rows exposed by linked Google/SIM/device accounts,
+        // while keeping genuinely different numbers for the same contact.
+        val uniqueContacts = contacts.distinctBy {
+            normalizeCommand(it.name) to it.number.filter { digit -> digit.isDigit() }
+        }
+
+        val exactMatches = uniqueContacts.filter {
             normalizeCommand(it.name) == requestedName
         }
         val matches = if (exactMatches.isNotEmpty()) {
             exactMatches
         } else {
-            contacts.filter {
-                val savedName = normalizeCommand(it.name)
-                savedName.contains(requestedName) ||
-                    (requestedName.length >= 3 && requestedName.contains(savedName))
+            uniqueContacts.filter {
+                contactNameMatches(it.name, requestedName)
             }
         }
 
