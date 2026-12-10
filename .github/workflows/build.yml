@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feature/universal-contact-calling
   workflow_dispatch:
 
 jobs:
