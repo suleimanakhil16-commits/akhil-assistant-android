@@ -349,7 +349,7 @@ class VoiceService : Service() {
             return
         }
 
-        val requestedName = normalizeCommand(spokenName)
+        val requestedName = normalizeCommand(spokenName).removePrefix("my ").trim()
         val contacts = mutableListOf<ContactMatch>()
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
