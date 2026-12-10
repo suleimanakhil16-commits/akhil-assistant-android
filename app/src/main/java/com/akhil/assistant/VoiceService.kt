@@ -31,6 +31,9 @@ class VoiceService : Service() {
     private var ttsReady = false
     private var pendingSpeech: String? = null
 
+    private data class ContactMatch(val name: String, val number: String)
+    private var pendingContactMatches: List<ContactMatch>? = null
+
     companion object {
         private const val CHANNEL_ID = "akhil_voice"
         private const val NOTIFICATION_ID = 1001
@@ -261,6 +264,11 @@ class VoiceService : Service() {
             return "stop"
         }
 
+        val callMatch = Regex("^(call|dial|phone) (.+)$").matchEntire(command)
+        if (callMatch != null) {
+            return "call_contact:${callMatch.groupValues[2]}"
+        }
+
         command = command.replace(
             Regex("^(please )?(open|launch|start|show|go to|switch to) "),
             ""
@@ -283,7 +291,15 @@ class VoiceService : Service() {
     private fun handleCommand(spokenText: String) {
         updateNotification("You said: $spokenText")
 
-        when (resolveCommand(spokenText)) {
+        if (handlePendingContactSelection(spokenText)) return
+
+        val resolvedCommand = resolveCommand(spokenText)
+        if (resolvedCommand?.startsWith("call_contact:") == true) {
+            callContact(resolvedCommand.substringAfter(":"))
+            return
+        }
+
+        when (resolvedCommand) {
             "stop" -> {
                 updateNotification("Stopping AKHIL Assistant")
                 isStopping = true
@@ -304,8 +320,6 @@ class VoiceService : Service() {
                 "Settings"
             )
 
-            "call_mama" -> callMama()
-
             "time" -> {
                 val currentTime = java.text.SimpleDateFormat(
                     "h:mm a",
@@ -325,58 +339,180 @@ class VoiceService : Service() {
     }
 
 
-    private fun callMama() {
+    private fun callContact(spokenName: String) {
         if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            updateNotification("Contacts permission is needed to find Mama")
+            updateNotification("Contacts permission is needed")
             speak("Please allow contacts permission in AKHIL Assistant settings")
             restartListening()
             return
         }
 
-        var phoneNumber: String? = null
-        val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER)
-        val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} = ?"
+        val requestedName = normalizeCommand(spokenName)
+        val contacts = mutableListOf<ContactMatch>()
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+
         try {
             contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 projection,
-                selection,
-                arrayOf("Mama"),
-                null
+                null,
+                null,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC"
             )?.use { cursor ->
-                if (cursor.moveToFirst()) phoneNumber = cursor.getString(0)
+                val nameIndex = cursor.getColumnIndexOrThrow(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+                )
+                val numberIndex = cursor.getColumnIndexOrThrow(
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                )
+
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameIndex)?.trim().orEmpty()
+                    val number = cursor.getString(numberIndex)?.trim().orEmpty()
+                    if (name.isNotBlank() && number.isNotBlank()) {
+                        contacts.add(ContactMatch(name, number))
+                    }
+                }
             }
-        } catch (exception: SecurityException) {
-            updateNotification("Cannot access contacts")
-            speak("I cannot access your contacts")
+        } catch (exception: Exception) {
+            updateNotification("Could not read phone contacts")
+            speak("I could not access your phone contacts")
             restartListening()
             return
         }
 
-        if (phoneNumber.isNullOrBlank()) {
-            updateNotification("Mama was not found in contacts")
-            speak("I could not find Mama in your contacts")
+        val exactMatches = contacts.filter {
+            normalizeCommand(it.name) == requestedName
+        }
+        val matches = if (exactMatches.isNotEmpty()) {
+            exactMatches
+        } else {
+            contacts.filter {
+                val savedName = normalizeCommand(it.name)
+                savedName.contains(requestedName) ||
+                    (requestedName.length >= 3 && requestedName.contains(savedName))
+            }
+        }
+
+        if (matches.isEmpty()) {
+            updateNotification("Contact not found: $spokenName")
+            speak("I could not find $spokenName in your contacts")
             restartListening()
             return
         }
 
+        val distinctNames = matches.distinctBy { normalizeCommand(it.name) }
+        if (distinctNames.size > 1) {
+            pendingContactMatches = matches
+            val names = distinctNames.take(5).joinToString(", ") { it.name }
+            updateNotification("More than one contact matched. Please say the full name.")
+            speak("I found more than one matching contact. Please say the full name: $names")
+            restartListening()
+            return
+        }
+
+        if (matches.size > 1) {
+            pendingContactMatches = matches
+            val choices = matches.take(5).indices.joinToString(", ") { index ->
+                when (index) {
+                    0 -> "first number"
+                    1 -> "second number"
+                    2 -> "third number"
+                    3 -> "fourth number"
+                    else -> "fifth number"
+                }
+            }
+            updateNotification("Multiple numbers found for ${matches.first().name}")
+            speak("I found multiple numbers for ${matches.first().name}. Say $choices")
+            restartListening()
+            return
+        }
+
+        openContactDialler(matches.first())
+    }
+
+    private fun handlePendingContactSelection(spokenText: String): Boolean {
+        val pending = pendingContactMatches ?: return false
+        val answer = normalizeCommand(spokenText)
+            .replace(Regex("^(please |hey |akhil )+"), "")
+            .trim()
+
+        val selectedIndex = when (answer) {
+            "first", "first number", "number one", "one", "1" -> 0
+            "second", "second number", "number two", "two", "2" -> 1
+            "third", "third number", "number three", "three", "3" -> 2
+            "fourth", "fourth number", "number four", "four", "4" -> 3
+            "fifth", "fifth number", "number five", "five", "5" -> 4
+            else -> -1
+        }
+
+        if (selectedIndex >= 0) {
+            if (selectedIndex < pending.size) {
+                pendingContactMatches = null
+                openContactDialler(pending[selectedIndex])
+            } else {
+                speak("That number option is not available. Please try again.")
+                restartListening()
+            }
+            return true
+        }
+
+        val exact = pending.filter { normalizeCommand(it.name) == answer }
+        val matches = if (exact.isNotEmpty()) exact else pending.filter {
+            normalizeCommand(it.name).contains(answer)
+        }
+
+        if (matches.isEmpty()) {
+            speak("I could not identify that contact. Please say the full contact name or choose a number.")
+            restartListening()
+            return true
+        }
+
+        val distinctNames = matches.distinctBy { normalizeCommand(it.name) }
+        if (distinctNames.size > 1) {
+            pendingContactMatches = matches
+            speak("I still found more than one contact. Please say the full name.")
+            restartListening()
+            return true
+        }
+
+        if (matches.size > 1) {
+            pendingContactMatches = matches
+            speak("There are multiple numbers for ${matches.first().name}. Say first number, second number, or another listed option.")
+            restartListening()
+            return true
+        }
+
+        pendingContactMatches = null
+        openContactDialler(matches.first())
+        return true
+    }
+
+    private fun openContactDialler(contact: ContactMatch) {
         val dialIntent = Intent(
             Intent.ACTION_DIAL,
-            Uri.fromParts("tel", phoneNumber, null)
+            Uri.fromParts("tel", contact.number, null)
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        try {
-            startActivity(dialIntent)
-            updateNotification("Opening dialer for Mama")
-            speak("Here is Mama's number. Review it and tap call.")
-            restartListening()
-        } catch (exception: Exception) {
-            updateNotification("Could not open the phone dialer")
-            speak("I could not open the phone dialer")
-            restartListening()
-        }
+        updateNotification("Preparing dialler for ${contact.name}")
+        speak("I found ${contact.name}. The phone number is ${contact.number}. Please review it before calling.")
+
+        handler.postDelayed({
+            if (isStopping) return@postDelayed
+            try {
+                startActivity(dialIntent)
+                updateNotification("Dialler ready for ${contact.name}")
+            } catch (exception: Exception) {
+                updateNotification("Could not open the phone dialler")
+                speak("I could not open the phone dialler")
+                restartListening()
+            }
+        }, 2800L)
     }
 
     private fun openApp(packageName: String, appName: String) {
