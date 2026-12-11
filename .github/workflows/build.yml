@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/universal-contact-calling
+      - fix/contact-partial-match-safety
   workflow_dispatch:
 
 jobs:
@@ -73,8 +74,8 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | grep "^package:"
           echo "$BADGING" | grep -F "name='com.akhil.assistant.test31'"
-          echo "$BADGING" | grep -F "versionCode='36'"
-          echo "$BADGING" | grep -F "versionName='1.0-test31-fix5'"
+          echo "$BADGING" | grep -F "versionCode='37'"
+          echo "$BADGING" | grep -F "versionName='1.0-test31-fix6'"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
