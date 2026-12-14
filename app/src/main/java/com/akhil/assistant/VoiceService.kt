@@ -298,6 +298,26 @@ class VoiceService : Service() {
             editDistance(spoken, saved) <= allowedErrors
     }
 
+    // Speech recognizers sometimes split or respell unfamiliar names.
+    // Example: "Billi key" -> "Bilki". Build a conservative phonetic key
+    // only for this fallback; ordinary matching remains exact/word-based.
+    private fun phoneticContactKey(text: String): String {
+        return normalizeCommand(text)
+            .replace(" ", "")
+            .replace(Regex("(.)\\1+"), "$1")
+            .replace(Regex("key$"), "ki")
+            .replace("ee", "i")
+            .replace(Regex("y$"), "i")
+    }
+
+    private fun phoneticNameMatch(savedWord: String, requestedName: String): Boolean {
+        val savedKey = phoneticContactKey(savedWord)
+        val requestedKey = phoneticContactKey(requestedName)
+        if (savedKey.length < 4 || requestedKey.length < 4) return false
+        return kotlin.math.abs(savedKey.length - requestedKey.length) <= 1 &&
+            editDistance(savedKey, requestedKey) <= 1
+    }
+
     private fun contactNameMatches(savedName: String, requestedName: String): Boolean {
         val saved = normalizeCommand(savedName)
         val requested = normalizeCommand(requestedName)
@@ -311,6 +331,10 @@ class VoiceService : Service() {
         if (requestedWords.size == 1) {
             return savedWords.any { fuzzyWordMatch(requestedWords.first(), it) }
         }
+
+        // If ASR split one short contact name into multiple words, compare
+        // the joined spoken phrase to each saved name word conservatively.
+        if (savedWords.any { phoneticNameMatch(it, requested) }) return true
 
         val unmatchedSavedWords = savedWords.toMutableList()
         return requestedWords.all { requestedWord ->
